@@ -52,8 +52,12 @@ enum PainelHojeApp {
     /// Regrava o resumo no App Group e pede a recarga das timelines só
     /// quando o conteúdo mudou — incluindo virar `nil` (sem viagem, conta
     /// trocada), que apaga o resumo para o widget não mostrar dado velho.
+    /// Devolve `true` quando o conteúdo mudou (e o widget foi recarregado)
+    /// — é o que os testes conferem sem tocar no `recarregarWidget`,
+    /// global compartilhado com as suítes que rodam em paralelo.
+    @discardableResult
     static func atualizar(ciclos: [CicloSoftex], userId: String, hoje: Date = .now,
-                          defaults: UserDefaults? = nil, calendario: Calendar = .current) {
+                          defaults: UserDefaults? = nil, calendario: Calendar = .current) -> Bool {
         let destino = defaults ?? userDefaults
         let mudou: Bool
         if let painel = montar(ciclos: ciclos, userId: userId, hoje: hoje, calendario: calendario) {
@@ -62,5 +66,6 @@ enum PainelHojeApp {
             mudou = PainelHoje.apagar(em: destino)
         }
         if mudou { recarregarWidget() }
+        return mudou
     }
 }

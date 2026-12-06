@@ -8,8 +8,8 @@ import SwiftData
 /// e o widget o lê de lá (o banco SwiftData fica fora do grupo). Os testes
 /// usam um `UserDefaults(suiteName:)` próprio e um calendário gregoriano de
 /// fuso fixo, para não dependerem do fuso do CI.
-/// `.serialized`: um teste troca o `PainelHojeApp.recarregarWidget`, estado
-/// global do app.
+/// `.serialized`: o `atualizar` dispara o `PainelHojeApp.recarregarWidget`,
+/// estado global do app (o `WidgetCenter` em produção).
 @Suite(.serialized)
 @MainActor
 struct PainelHojeTests {
@@ -180,7 +180,11 @@ struct PainelHojeTests {
     }
 
     /// Gravar o mesmo resumo duas vezes devolve `false` na segunda — e o
-    /// `atualizar` só recarrega o widget na mudança.
+    /// `atualizar` só dispara a recarga do widget quando o conteúdo muda:
+    /// devolve `true` na mudança e `false` na repetição. A confirmação é
+    /// pelo retorno (não por um contador no `recarregarWidget`), porque
+    /// suítes de outros arquivos chamam `atualizar` em paralelo pelos
+    /// caminhos do `CiclosViewModel` e inflariam a contagem.
     @Test func gravarIgualDuasVezesESemRecarga() throws {
         let c = viagem()
         let painel = try #require(montar([c]))
@@ -189,17 +193,11 @@ struct PainelHojeTests {
         #expect(PainelHoje.gravar(painel, em: defaults) == false)
         #expect(PainelHoje.ler(de: defaults) == painel)
 
-        var recargas = 0
-        let original = PainelHojeApp.recarregarWidget
-        PainelHojeApp.recarregarWidget = { recargas += 1 }
-        defer { PainelHojeApp.recarregarWidget = original }
-
         defaults.removeObject(forKey: PainelHoje.chave)
-        PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
-                                defaults: defaults, calendario: cal)
-        PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
-                                defaults: defaults, calendario: cal)
-        #expect(recargas == 1)
+        #expect(PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
+                                      defaults: defaults, calendario: cal) == true)
+        #expect(PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
+                                      defaults: defaults, calendario: cal) == false)
         #expect(PainelHoje.ler(de: defaults) == painel)
     }
 
