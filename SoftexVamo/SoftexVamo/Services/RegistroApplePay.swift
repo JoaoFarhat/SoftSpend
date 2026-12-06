@@ -190,6 +190,10 @@ enum RegistroApplePay {
                                              calendario: calendario, em: contexto) {
             try gravarGasto(valor: valor, titulo: titulo, categoria: categoria,
                             dia: dia, agora: agora, em: contexto)
+            // O gasto novo já vai para o resumo do widget ("quanto posso
+            // gastar hoje"), que lê o App Group — mesmo com o app fechado.
+            PainelHojeApp.atualizar(ciclos: ciclosVivos(userId: userId, em: contexto),
+                                    userId: userId, hoje: agora, calendario: calendario)
             return .gravado(titulo: titulo, valor: valor, viagem: ciclo.titulo, dia: dia.data)
         }
 

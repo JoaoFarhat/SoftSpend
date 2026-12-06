@@ -150,6 +150,14 @@ struct MainView: View {
         }
         .onChange(of: scenePhase) { _, fase in
             if fase == .active { agora = .now }
+            // O widget pode recarregar assim que o app sai: o resumo do App
+            // Group sai daqui com as últimas alterações (gasto lançado sem
+            // passar pelo `salvarLocal` também entra).
+            if fase == .background {
+                PainelHojeApp.atualizar(ciclos: viewModel.allCiclos,
+                                        userId: authService.currentUser?.id ?? "",
+                                        hoje: hoje)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             agora = .now

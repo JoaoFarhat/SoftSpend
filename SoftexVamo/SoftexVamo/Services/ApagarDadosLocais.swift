@@ -36,14 +36,17 @@ enum ApagarDadosLocais {
     ///
     /// e depois tira o `userId` da fila de compras e da lista de cartões do
     /// Apple Pay (arquivos JSON fora do SwiftData, com as mesmas regras de
-    /// falha deles: leitura/gravação ruim só sai no log, nunca sobrescreve).
+    /// falha deles: leitura/gravação ruim só sai no log, nunca sobrescreve)
+    /// e apaga o resumo do widget no App Group (`PainelHoje`), que também é
+    /// dado da conta.
     ///
     /// Lança o erro do `fetch`/`save` do SwiftData. O chamador decide o que
     /// fazer — no `deleteAccount` a falha só vai para o log, porque a conta já
     /// não existe no servidor e não há o que desfazer.
     static func apagar(userId: String, contexto: ModelContext,
                        fila: ComprasAguardandoViagem = .shared,
-                       cartoes: CartoesApplePay = .shared) throws {
+                       cartoes: CartoesApplePay = .shared,
+                       defaults: UserDefaults = PainelHojeApp.userDefaults) throws {
         let ciclos = try contexto.fetch(FetchDescriptor<CicloSoftex>(
             predicate: #Predicate { $0.userId == userId }
         ))
@@ -78,6 +81,7 @@ enum ApagarDadosLocais {
 
         try contexto.save()
 
+        PainelHoje.apagar(em: defaults)
         fila.removerTodos(userId: userId)
         cartoes.removerTodos(userId: userId)
     }
