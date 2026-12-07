@@ -1,0 +1,190 @@
+import Testing
+import Foundation
+import SwiftData
+@testable import SoftSpend
+
+@MainActor
+struct ComparacaoViagensTests {
+    let cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        return c
+    }()
+    let container: ModelContainer
+    let ctx: ModelContext
+
+    init() throws {
+        container = try ModelContainer(
+            for: CicloSoftex.self, DiaSoftex.self, GastosDia.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        ctx = ModelContext(container)
+    }
+
+    func d(_ s: String) -> Date {
+        let p = s.split(separator: "/").map { Int($0)! }
+        return cal.date(from: DateComponents(year: 2026, month: p[1], day: p[0], hour: 10))!
+    }
+    func dec(_ s: String) -> Decimal { Decimal(string: s)! }
+
+    /// Ciclo com um dia por data entre `ini` e `fim` (dias do mês `mes`).
+    func ciclo(titulo: String = "Cuiabá, MT", de ini: Int, ate fim: Int, mes: Int = 7,
+               diaria: Decimal = 450) -> CicloSoftex {
+        let c = CicloSoftex(valor_total: diaria * Decimal(fim - ini + 1), gasto_total: 0,
+                            periodo: "", diaria: diaria, titulo: titulo, dias: [])
+        ctx.insert(c)
+        for n in ini...fim {
+            let dia = DiaSoftex(data: d("\(n)/\(mes)"), saldo: diaria)
+            ctx.insert(dia)
+            dia.ciclo = c
+        }
+        return c
+    }
+    func dia(_ c: CicloSoftex, _ n: Int, _ mes: Int = 7) -> DiaSoftex {
+        c.dias!.first {
+            cal.component(.day, from: $0.data) == n && cal.component(.month, from: $0.data) == mes
+        }!
+    }
+    @discardableResult
+    func gasto(_ valor: String, em dia: DiaSoftex, categoria: Categoria = .ALIMENTACAO,
+               deletado: Bool = false) -> GastosDia {
+        let g = GastosDia(valor: dec(valor), titulo: "x", categoria: categoria, dia: dia)
+        ctx.insert(g)
+        if deletado { g.deletadoEm = d("20/07") }
+        return g
+    }
+    /// Viagem encerrada com `total` gasto no primeiro dia, terminando em
+    /// `fimDia`/`mes`. `mediaPorDia` = total ÷ `dias`.
+    func viagemComTotal(_ total: String, fimDia: Int, mes: Int = 7, dias: Int = 2,
+                        diaria: Decimal = 100, titulo: String = "V") -> CicloSoftex {
+        let c = ciclo(titulo: titulo, de: fimDia - dias + 1, ate: fimDia, mes: mes, diaria: diaria)
+        gasto(total, em: dia(c, fimDia - dias + 1, mes))
+        return c
+    }
+    func comparar(_ ciclos: [CicloSoftex], hoje: String = "20/07") -> [ComparacaoViagens.ViagemComparada] {
+        ComparacaoViagens.comparar(ciclos, hoje: d(hoje), calendario: cal)
+    }
+
+    @Test func entraSoAEncerradaComGastoVivo() {
+        let andamento = ciclo(titulo: "Andamento", de: 18, ate: 25)
+        gasto("10", em: dia(andamento, 20))
+        let futura = ciclo(titulo: "Futura", de: 1, ate: 3, mes: 8)
+        gasto("10", em: dia(futura, 1, 8))
+        let apagada = ciclo(titulo: "Apagada", de: 1, ate: 3, mes: 6)
+        gasto("10", em: dia(apagada, 1, 6))
+        apagada.deletadoEm = d("10/07")
+        let semGasto = ciclo(titulo: "Sem gasto", de: 5, ate: 8, mes: 6)
+        let soApagado = ciclo(titulo: "Só apagado", de: 10, ate: 12, mes: 6)
+        gasto("10", em: dia(soApagado, 10, 6), deletado: true)
+        let valida = ciclo(titulo: "Válida", de: 1, ate: 4, mes: 7)
+        gasto("10", em: dia(valida, 2))
+
+        let lista = comparar([andamento, futura, apagada, semGasto, soApagado, valida])
+        #expect(lista.map(\.cicloId) == [valida.id])
+        #expect(lista.first?.titulo == "Válida")
+    }
+
+    @Test func ordemDoFimMaisRecenteParaAMaisAntiga() {
+        let antiga = ciclo(titulo: "Antiga", de: 1, ate: 3, mes: 6)
+        gasto("10", em: dia(antiga, 1, 6))
+        let recente = ciclo(titulo: "Recente", de: 10, ate: 12, mes: 7)
+        gasto("10", em: dia(recente, 10))
+        let meio = ciclo(titulo: "Meio", de: 20, ate: 22, mes: 6)
+        gasto("10", em: dia(meio, 20, 6))
+
+        let lista = comparar([antiga, recente, meio])
+        #expect(lista.map(\.titulo) == ["Recente", "Meio", "Antiga"])
+        #expect(lista.first?.fim == cal.startOfDay(for: d("12/07")))
+    }
+
+    @Test func gastoApagadoNaoEntraNoTotalNemNaCategoria() {
+        let c = ciclo(de: 1, ate: 4)
+        gasto("100", em: dia(c, 1), categoria: .ALIMENTACAO)
+        gasto("50", em: dia(c, 2), categoria: .TRANSPORTE, deletado: true)
+        let v = comparar([c]).first!
+        #expect(v.gastoTotal == dec("100"))
+        #expect(v.porCategoria == [.ALIMENTACAO: dec("100")])
+        #expect(v.porCategoria[.TRANSPORTE] == nil)
+    }
+
+    @Test func mediaDividePorTodosOsDiasMesmoComDiaSemGasto() {
+        let c = ciclo(de: 1, ate: 4)  // 4 dias
+        gasto("200", em: dia(c, 1))
+        gasto("200", em: dia(c, 2))
+        gasto("200", em: dia(c, 4))  // dia 3 sem gasto
+        let v = comparar([c]).first!
+        #expect(v.dias == 4)
+        #expect(v.gastoTotal == dec("600"))
+        #expect(v.mediaPorDia == dec("150"))
+    }
+
+    @Test func mediaArredondaEm2Casas() {
+        let c = ciclo(de: 1, ate: 3)
+        gasto("100", em: dia(c, 1))
+        #expect(comparar([c]).first?.mediaPorDia == dec("33.33"))
+    }
+
+    @Test func somaDasCategoriasDaOGastoTotal() {
+        let c = ciclo(de: 1, ate: 3)
+        gasto("100.50", em: dia(c, 1), categoria: .ALIMENTACAO)
+        gasto("40.25", em: dia(c, 1), categoria: .TRANSPORTE)
+        gasto("9.25", em: dia(c, 2), categoria: .LAZER)
+        let v = comparar([c]).first!
+        #expect(v.gastoTotal == dec("150"))
+        #expect(v.porCategoria.values.reduce(0, +) == v.gastoTotal)
+        #expect(v.porCategoria[.LAZER] == dec("9.25"))
+    }
+
+    @Test func diasAcimaDaDiariaBateComOResumoViagem() {
+        let c = ciclo(de: 1, ate: 4, diaria: 100)
+        gasto("150", em: dia(c, 1))   // estourou
+        gasto("50", em: dia(c, 2))
+        gasto("300", em: dia(c, 3))   // estourou
+        // dia 4 sem gasto
+        let v = comparar([c]).first!
+        let resumo = ResumoViagem(ciclo: c, hoje: d("20/07"), calendario: cal)
+        #expect(v.diasAcimaDaDiaria == resumo.diasEstourados)
+        #expect(v.diasAcimaDaDiaria == 2)
+    }
+
+    @Test func limitaEm10Viagens() {
+        var ciclos: [CicloSoftex] = []
+        for m in 1...11 {
+            ciclos.append(viagemComTotal("50", fimDia: 2, mes: m, titulo: "V\(m)"))
+        }
+        let lista = comparar(ciclos, hoje: "20/12")
+        #expect(lista.count == 10)
+        #expect(lista.first?.titulo == "V11")
+        #expect(lista.last?.titulo == "V2")
+        #expect(!lista.contains { $0.titulo == "V1" })
+    }
+
+    @Test func sugestaoComMedias150172210Da175() {
+        let a = viagemComTotal("600", fimDia: 5, dias: 4, titulo: "A")   // média 150
+        let b = viagemComTotal("688", fimDia: 10, dias: 4, titulo: "B")  // média 172
+        let c = viagemComTotal("420", fimDia: 15, dias: 2, titulo: "C")  // média 210
+        let lista = comparar([a, b, c])
+        #expect(lista.map(\.mediaPorDia) == [dec("210"), dec("172"), dec("150")])
+        #expect(ComparacaoViagens.sugestaoDiaria(lista) == dec("175"))
+    }
+
+    @Test func sugestaoComUmaViagemOuNenhumaDaNil() {
+        #expect(ComparacaoViagens.sugestaoDiaria([]) == nil)
+        let a = viagemComTotal("300", fimDia: 5, titulo: "A")
+        #expect(ComparacaoViagens.sugestaoDiaria(comparar([a])) == nil)
+    }
+
+    @Test func sugestaoUsaSoAs5MaisRecentes() {
+        // As 5 mais recentes têm médias 140–180 → mediana 160. A mais antiga
+        // (média 500) ficaria fora: com ela a mediana seria 165.
+        var ciclos: [CicloSoftex] = []
+        for (i, total) in ["360", "340", "320", "300", "280"].enumerated() {
+            ciclos.append(viagemComTotal(total, fimDia: 28 - i * 5, mes: 6, titulo: "R\(i)"))
+        }
+        ciclos.append(viagemComTotal("1000", fimDia: 2, mes: 6, titulo: "Antiga"))
+        let lista = comparar(ciclos)
+        #expect(lista.count == 6)
+        #expect(lista.first?.titulo == "R0")
+        #expect(ComparacaoViagens.sugestaoDiaria(lista) == dec("160"))
+    }
+}
