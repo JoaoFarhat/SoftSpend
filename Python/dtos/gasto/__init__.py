@@ -1,3 +1,0 @@
-from dtos.gasto.gasto_response import GastoResponse
-from dtos.gasto.gasto_request import GastoRequest 
-from dtos.gasto.gasto_extraido_response import GastoExtraidoResponse
