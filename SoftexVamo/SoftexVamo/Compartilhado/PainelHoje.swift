@@ -86,10 +86,12 @@ nonisolated struct PainelHoje: Codable, Equatable, Sendable {
 
     /// Grava o resumo. Devolve `true` só quando o conteúdo mudou — é o que
     /// decide se o widget precisa recarregar (`PainelHojeApp.atualizar`).
+    /// A comparação é pelo valor lido de volta, não pelos bytes: o que
+    /// interessa é o resumo mudar, não a serialização ser idêntica.
     @discardableResult
     static func gravar(_ painel: PainelHoje, em defaults: UserDefaults) -> Bool {
-        let dados = (try? JSONEncoder().encode(painel)) ?? Data()
-        if defaults.data(forKey: chave) == dados { return false }
+        if ler(de: defaults) == painel { return false }
+        guard let dados = try? JSONEncoder().encode(painel) else { return false }
         defaults.set(dados, forKey: chave)
         return true
     }

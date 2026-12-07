@@ -179,23 +179,38 @@ struct PainelHojeTests {
         #expect(PainelHoje.ler(de: defaults) == nil)
     }
 
-    /// Gravar o mesmo resumo duas vezes devolve `false` na segunda — e o
-    /// `atualizar` só dispara a recarga do widget quando o conteúdo muda:
-    /// devolve `true` na mudança e `false` na repetição. A confirmação é
-    /// pelo retorno (não por um contador no `recarregarWidget`), porque
-    /// suítes de outros arquivos chamam `atualizar` em paralelo pelos
-    /// caminhos do `CiclosViewModel` e inflariam a contagem.
-    @Test func gravarIgualDuasVezesESemRecarga() throws {
-        let c = viagem()
-        let painel = try #require(montar([c]))
-
+    /// `gravar` devolve `true` na primeira gravação e `false` ao regravar o
+    /// mesmo resumo — é o sinal de "mudou" que dispara a recarga do widget.
+    @Test func gravarDevolveTrueSoNaMudanca() throws {
+        let painel = try #require(montar([viagem()]))
         #expect(PainelHoje.gravar(painel, em: defaults) == true)
         #expect(PainelHoje.gravar(painel, em: defaults) == false)
-        #expect(PainelHoje.ler(de: defaults) == painel)
+    }
 
-        defaults.removeObject(forKey: PainelHoje.chave)
-        #expect(PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
-                                      defaults: defaults, calendario: cal) == true)
+    /// O que `gravar` escreve é o que `ler` devolve — o widget lê o mesmo
+    /// resumo que o app gravou.
+    @Test func lerDevolveOResumoGravado() throws {
+        let painel = try #require(montar([viagem()]))
+        PainelHoje.gravar(painel, em: defaults)
+        #expect(PainelHoje.ler(de: defaults) == painel)
+    }
+
+    /// `atualizar` devolve `true` quando o resumo muda e `false` na
+    /// repetição — a recarga do widget é a consequência desse retorno.
+    /// Não conta chamadas no `recarregarWidget` (global) porque suítes de
+    /// outros arquivos chamam `atualizar` em paralelo pelos caminhos do
+    /// `CiclosViewModel` e inflariam a contagem.
+    @Test func atualizarDevolveTrueNaMudanca() throws {
+        #expect(PainelHojeApp.atualizar(ciclos: [viagem()], userId: userId,
+                                      hoje: d("11/07"), defaults: defaults,
+                                      calendario: cal) == true)
+    }
+
+    @Test func atualizarMesmoResumoDevolveFalse() throws {
+        let c = viagem()
+        let painel = try #require(montar([c]))
+        PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
+                                defaults: defaults, calendario: cal)
         #expect(PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
                                       defaults: defaults, calendario: cal) == false)
         #expect(PainelHoje.ler(de: defaults) == painel)
