@@ -1,12 +1,22 @@
 name: CI/CD to EC2
 
+# Só roda quando o PR ou o merge mexe no servidor: um PR só do app iOS não
+# testa o servidor nem reinicia a API na EC2 à toa.
 on:
   push:
     branches:
       - main
+    paths:
+      - "Python/**"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
   pull_request:
     branches:
       - main
+    paths:
+      - "Python/**"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
 
 jobs:
   test:
