@@ -1,0 +1,245 @@
+import Testing
+import Foundation
+import SwiftData
+@testable import SoftSpend
+
+/// `Compartilhado/PainelHoje.swift` + `Services/PainelHojeApp.swift`: o app
+/// grava o resumo "quanto posso gastar hoje" num `UserDefaults` do App Group
+/// e o widget o lê de lá (o banco SwiftData fica fora do grupo). Os testes
+/// usam um `UserDefaults(suiteName:)` próprio e um calendário gregoriano de
+/// fuso fixo, para não dependerem do fuso do CI.
+/// `.serialized`: o `atualizar` dispara o `PainelHojeApp.recarregarWidget`,
+/// estado global do app (o `WidgetCenter` em produção).
+@Suite(.serialized)
+@MainActor
+struct PainelHojeTests {
+    let cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        return c
+    }()
+    let container: ModelContainer
+    let ctx: ModelContext
+    let fila: ComprasAguardandoViagem
+    let cartoes: CartoesApplePay
+    let defaults: UserDefaults
+    let userId = "u1"
+
+    init() throws {
+        container = try ModelContainer(
+            for: CicloSoftex.self, DiaSoftex.self, GastosDia.self, UserModel.self,
+                 CartaoOpenFinance.self, FaturaCartao.self, TransacaoCartao.self,
+            configurations: ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true)
+        )
+        ctx = ModelContext(container)
+        let dir = FileManager.default.temporaryDirectory
+        fila = ComprasAguardandoViagem(
+            arquivo: dir.appendingPathComponent("fila-\(UUID().uuidString).json"))
+        cartoes = CartoesApplePay(
+            arquivo: dir.appendingPathComponent("cartoes-\(UUID().uuidString).json"))
+        defaults = try #require(
+            UserDefaults(suiteName: "PainelHojeTests-\(UUID().uuidString)"))
+    }
+
+    // MARK: Apoio
+
+    func d(_ s: String, _ hora: Int = 10, _ min: Int = 0) -> Date {
+        let p = s.split(separator: "/").map { Int($0)! }
+        return cal.date(from: DateComponents(year: 2026, month: p[1], day: p[0],
+                                             hour: hora, minute: min))!
+    }
+
+    /// Viagem de 3 dias (10–12/07/2026), diária 180, do `userId`.
+    func viagem(userId: String? = nil) -> CicloSoftex {
+        let c = CicloSoftex(userId: userId ?? self.userId, valor_total: 540,
+                            gasto_total: 0, periodo: "10/07 - 12/07",
+                            diaria: 180, titulo: "Cuiabá, MT")
+        ctx.insert(c)
+        for n in 10...12 {
+            let dia = DiaSoftex(data: d("\(n)/07"), saldo: 180)
+            ctx.insert(dia)
+            dia.ciclo = c
+        }
+        return c
+    }
+
+    func diaDo(_ c: CicloSoftex, _ n: Int) -> DiaSoftex {
+        c.dias!.first { cal.component(.day, from: $0.data) == n }!
+    }
+
+    @discardableResult
+    func gasto(_ valor: String, em dia: DiaSoftex, deletado: Bool = false) -> GastosDia {
+        let g = GastosDia(valor: Decimal(string: valor)!, titulo: "x",
+                          categoria: .ALIMENTACAO, dia: dia)
+        ctx.insert(g)
+        if deletado { g.deletadoEm = d("11/07", 20) }
+        return g
+    }
+
+    func montar(_ ciclos: [CicloSoftex], userId: String? = nil,
+                hoje: String = "11/07") -> PainelHoje? {
+        PainelHojeApp.montar(ciclos: ciclos, userId: userId ?? self.userId,
+                             hoje: d(hoje), calendario: cal)
+    }
+
+    // MARK: situacao
+
+    /// Viagem de 3 dias, diária 180 e R$ 96 gastos hoje (2º dia):
+    /// `.durante(livre: 84, gasto: 96, dia: 2, de: 3)`.
+    @Test func duranteComLivreEGastoDoDia() throws {
+        let c = viagem()
+        gasto("96", em: diaDo(c, 11))
+
+        let painel = try #require(montar([c]))
+        #expect(painel.versao == 1)
+        #expect(painel.userId == userId && painel.cicloId == c.id)
+        #expect(painel.cidade == "Cuiabá, MT" && painel.diaria == 180)
+        #expect(painel.dias.map(\.data) == ["2026-07-10", "2026-07-11", "2026-07-12"])
+        #expect(painel.dias[1].gasto == 96)
+
+        #expect(painel.situacao(em: d("11/07"), calendario: cal)
+            == .durante(livre: 84, gasto: 96, dia: 2, de: 3))
+    }
+
+    /// Gasto com `deletadoEm` não entra no dia (e dia com `deletadoEm` sai
+    /// do resumo — o intervalo encolhe).
+    @Test func apagadosNaoContam() throws {
+        let c = viagem()
+        gasto("96", em: diaDo(c, 11), deletado: true)
+        gasto("12", em: diaDo(c, 11))
+
+        let painel = try #require(montar([c]))
+        #expect(painel.dias[1].gasto == 12)
+        #expect(painel.situacao(em: d("11/07"), calendario: cal)
+            == .durante(livre: 168, gasto: 12, dia: 2, de: 3))
+    }
+
+    @Test func diaApagadoEncolheAViagem() throws {
+        let c = viagem()
+        diaDo(c, 10).deletadoEm = d("11/07")
+
+        let painel = try #require(montar([c]))
+        #expect(painel.dias.map(\.data) == ["2026-07-11", "2026-07-12"])
+        #expect(painel.situacao(em: d("11/07"), calendario: cal)
+            == .durante(livre: 180, gasto: 0, dia: 1, de: 2))
+    }
+
+    /// Passar da diária deixa o `livre` negativo — o widget mostra quanto estourou.
+    @Test func livreNegativoQuandoPassaDaDiaria() throws {
+        let c = viagem()
+        gasto("200", em: diaDo(c, 11))
+
+        let painel = try #require(montar([c]))
+        #expect(painel.situacao(em: d("11/07"), calendario: cal)
+            == .durante(livre: -20, gasto: 200, dia: 2, de: 3))
+    }
+
+    /// O mesmo resumo gravado, relido depois da meia-noite, dá o dia
+    /// seguinte com gasto 0 — o widget não precisa de regravação na virada.
+    @Test func depoisDaMeiaNoiteDiaSeguinteComGastoZero() throws {
+        let c = viagem()
+        gasto("96", em: diaDo(c, 11))
+
+        let painel = try #require(montar([c]))
+        #expect(painel.situacao(em: d("11/07", 23, 59), calendario: cal)
+            == .durante(livre: 84, gasto: 96, dia: 2, de: 3))
+        #expect(painel.situacao(em: d("12/07", 0, 1), calendario: cal)
+            == .durante(livre: 180, gasto: 0, dia: 3, de: 3))
+    }
+
+    @Test func antesDoPrimeiroDia() throws {
+        let painel = try #require(montar([viagem()]))
+        #expect(painel.situacao(em: d("09/07"), calendario: cal) == .antes(diasFaltando: 1))
+        #expect(painel.situacao(em: d("08/07"), calendario: cal) == .antes(diasFaltando: 2))
+    }
+
+    @Test func depoisDoUltimoDiaEncerrada() throws {
+        let painel = try #require(montar([viagem()]))
+        #expect(painel.situacao(em: d("13/07"), calendario: cal) == .encerrada)
+        #expect(painel.situacao(em: d("01/08"), calendario: cal) == .encerrada)
+    }
+
+    /// Sem resumo (ou viagem sem dias), o widget mostra "sem viagem"; viagem
+    /// de outro usuário não entra no painel.
+    @Test func semViagemEDeOutroUsuario() {
+        #expect(montar([]) == nil)
+        #expect(montar([viagem(userId: "u2")]) == nil)
+        let vazio = PainelHoje(userId: "u1", cicloId: UUID(), cidade: "", diaria: 0, dias: [])
+        #expect(vazio.situacao(em: d("11/07"), calendario: cal) == .semViagem)
+    }
+
+    // MARK: Gravação no App Group
+
+    /// `userId` vazio não grava nada (montar devolve nil e a chave fica vazia).
+    @Test func userIdVazioNaoGrava() {
+        let c = viagem()
+        #expect(montar([c], userId: "") == nil)
+        PainelHojeApp.atualizar(ciclos: [c], userId: "", hoje: d("11/07"),
+                                defaults: defaults, calendario: cal)
+        #expect(PainelHoje.ler(de: defaults) == nil)
+    }
+
+    /// `gravar` devolve `true` na primeira gravação e `false` ao regravar o
+    /// mesmo resumo — é o sinal de "mudou" que dispara a recarga do widget.
+    @Test func gravarDevolveTrueSoNaMudanca() throws {
+        let painel = try #require(montar([viagem()]))
+        #expect(PainelHoje.gravar(painel, em: defaults) == true)
+        #expect(PainelHoje.gravar(painel, em: defaults) == false)
+    }
+
+    /// O que `gravar` escreve é o que `ler` devolve — o widget lê o mesmo
+    /// resumo que o app gravou.
+    @Test func lerDevolveOResumoGravado() throws {
+        let painel = try #require(montar([viagem()]))
+        PainelHoje.gravar(painel, em: defaults)
+        #expect(PainelHoje.ler(de: defaults) == painel)
+    }
+
+    /// `atualizar` devolve `true` quando o resumo muda e `false` na
+    /// repetição — a recarga do widget é a consequência desse retorno.
+    /// Não conta chamadas no `recarregarWidget` (global) porque suítes de
+    /// outros arquivos chamam `atualizar` em paralelo pelos caminhos do
+    /// `CiclosViewModel` e inflariam a contagem.
+    @Test func atualizarDevolveTrueNaMudanca() throws {
+        #expect(PainelHojeApp.atualizar(ciclos: [viagem()], userId: userId,
+                                      hoje: d("11/07"), defaults: defaults,
+                                      calendario: cal) == true)
+    }
+
+    @Test func atualizarMesmoResumoDevolveFalse() throws {
+        let c = viagem()
+        let painel = try #require(montar([c]))
+        PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
+                                defaults: defaults, calendario: cal)
+        #expect(PainelHojeApp.atualizar(ciclos: [c], userId: userId, hoje: d("11/07"),
+                                      defaults: defaults, calendario: cal) == false)
+        #expect(PainelHoje.ler(de: defaults) == painel)
+    }
+
+    /// Exclusão de conta: a limpeza local também tira o resumo do App Group.
+    @Test func apagarDadosLocaisLimpaAChave() throws {
+        let c = viagem()
+        let painel = try #require(montar([c]))
+        PainelHoje.gravar(painel, em: defaults)
+        #expect(PainelHoje.ler(de: defaults) != nil)
+
+        try ApagarDadosLocais.apagar(userId: userId, contexto: ctx,
+                                     fila: fila, cartoes: cartoes, defaults: defaults)
+        #expect(PainelHoje.ler(de: defaults) == nil)
+    }
+
+    /// O JSON volta igual: o que o app grava é o que o widget decodifica.
+    @Test func jsonVoltaIgual() throws {
+        let painel = PainelHoje(
+            userId: "u1", cicloId: UUID(), cidade: "Cuiabá, MT",
+            diaria: Decimal(string: "180.5")!,
+            dias: [DiaPainel(data: "2026-07-10", gasto: Decimal(string: "12.5")!),
+                   DiaPainel(data: "2026-07-11", gasto: 0)]
+        )
+        let dados = try JSONEncoder().encode(painel)
+        #expect(try JSONDecoder().decode(PainelHoje.self, from: dados) == painel)
+
+        PainelHoje.gravar(painel, em: defaults)
+        #expect(PainelHoje.ler(de: defaults) == painel)
+    }
+}

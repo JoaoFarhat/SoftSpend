@@ -122,8 +122,10 @@ final class CiclosViewModel: ObservableObject {
     }
 
     private func salvarLocal() {
+        guard let modelContext else { return }
         do {
-            try modelContext?.save()
+            try modelContext.save()
+            atualizarPainelHoje()
         } catch {
             showError(APIError.serverError(
                 message: "Erro ao salvar dados localmente: \(error.localizedDescription)",
@@ -131,6 +133,14 @@ final class CiclosViewModel: ObservableObject {
                 statusCode: 500
             ))
         }
+    }
+
+    /// Regrava o resumo "quanto posso gastar hoje" do widget no App Group
+    /// (`PainelHojeApp.atualizar`), com as viagens vivas do usuário lidas do
+    /// banco — `allCiclos` pode estar atrasada em relação ao save.
+    private func atualizarPainelHoje() {
+        PainelHojeApp.atualizar(ciclos: ciclosLocaisDoUsuario(),
+                                userId: currentUser?.id ?? "", hoje: .now)
     }
     
     func reset() {
@@ -296,10 +306,11 @@ final class CiclosViewModel: ObservableObject {
                 } else if !append {
                     self.atualCiclo = CicloSoftex.vazio
                 }
-                
+
+                atualizarPainelHoje()
                 isLoading = false
                 hasLoadedOnce = true
-                
+
             } catch {
                 guard !Task.isCancelled else { return }
                 // Página perdida: a leitura não chega mais ao fim sem buraco.

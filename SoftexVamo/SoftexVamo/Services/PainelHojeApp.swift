@@ -1,0 +1,71 @@
+//
+//  PainelHojeApp.swift
+//  SoftSpend
+//
+//  Monta o `PainelHoje` (Compartilhado/PainelHoje.swift), grava no App
+//  Group e manda o widget recarregar quando o conteúdo muda. Lado do app:
+//  usa os modelos SwiftData (`ResumoViagem`, `cicloDoInicio`) e WidgetKit —
+//  o struct em si fica no arquivo compartilhado, que o widget também compila.
+//
+
+import Foundation
+import WidgetKit
+
+/// Fica no isolamento padrão (`MainActor`), como os outros serviços do app:
+/// quem chama (`CiclosViewModel`, `RegistroApplePay`, `MainView`) já está lá.
+enum PainelHojeApp {
+    /// `UserDefaults` do App Group; cai no `.standard` quando o entitlement
+    /// não está no perfil — o resumo só não sai do app, sem quebrar nada.
+    static var userDefaults: UserDefaults {
+        UserDefaults(suiteName: PainelHoje.suite) ?? .standard
+    }
+
+    /// Recarrega as timelines do widget; injetável para os testes contarem
+    /// as recargas (produção: `WidgetCenter`).
+    static var recarregarWidget: () -> Void = {
+        WidgetCenter.shared.reloadTimelines(ofKind: PainelHoje.kindWidget)
+    }
+
+    /// Resumo da viagem do início (a que contém hoje; senão a próxima, senão
+    /// a última — `cicloDoInicio`), com os dias e gastos de `ResumoViagem`,
+    /// que já ignora os marcados `deletadoEm`. `nil` sem usuário ou sem
+    /// viagem — o chamador decide entre gravar e apagar (`atualizar`).
+    static func montar(ciclos: [CicloSoftex], userId: String, hoje: Date,
+                       calendario: Calendar = .current) -> PainelHoje? {
+        guard !userId.isEmpty else { return nil }
+        let vivos = ciclos.filter { $0.deletadoEm == nil && $0.userId == userId }
+        guard let ciclo = cicloDoInicio(vivos, hoje: hoje, calendario: calendario) else { return nil }
+        let resumo = ResumoViagem(ciclo: ciclo, hoje: hoje, calendario: calendario)
+        let gregoriano = PainelHoje.gregoriano(calendario)
+        return PainelHoje(
+            userId: userId,
+            cicloId: ciclo.id,
+            cidade: ciclo.titulo,
+            diaria: resumo.diaria,
+            dias: resumo.dias.map {
+                DiaPainel(data: PainelHoje.texto(de: $0.data, calendario: gregoriano),
+                          gasto: $0.gasto)
+            }
+        )
+    }
+
+    /// Regrava o resumo no App Group e pede a recarga das timelines só
+    /// quando o conteúdo mudou — incluindo virar `nil` (sem viagem, conta
+    /// trocada), que apaga o resumo para o widget não mostrar dado velho.
+    /// Devolve `true` quando o conteúdo mudou (e o widget foi recarregado)
+    /// — é o que os testes conferem sem tocar no `recarregarWidget`,
+    /// global compartilhado com as suítes que rodam em paralelo.
+    @discardableResult
+    static func atualizar(ciclos: [CicloSoftex], userId: String, hoje: Date = .now,
+                          defaults: UserDefaults? = nil, calendario: Calendar = .current) -> Bool {
+        let destino = defaults ?? userDefaults
+        let mudou: Bool
+        if let painel = montar(ciclos: ciclos, userId: userId, hoje: hoje, calendario: calendario) {
+            mudou = PainelHoje.gravar(painel, em: destino)
+        } else {
+            mudou = PainelHoje.apagar(em: destino)
+        }
+        if mudou { recarregarWidget() }
+        return mudou
+    }
+}
