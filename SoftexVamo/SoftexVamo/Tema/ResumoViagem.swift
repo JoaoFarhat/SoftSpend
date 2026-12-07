@@ -1,7 +1,7 @@
 import Foundation
 
 /// Um dia da viagem, já com os valores derivados para as barras.
-struct DiaResumo: Identifiable {
+nonisolated struct DiaResumo: Identifiable {
     /// Início do dia no calendário usado no cálculo.
     let id: Date
     let data: Date
@@ -22,7 +22,7 @@ struct DiaResumo: Identifiable {
     }
 }
 
-enum EstadoViagem: Equatable {
+nonisolated enum EstadoViagem: Equatable {
     case semViagem
     case antes(diasFaltando: Int)
     case durante(dia: Int, de: Int)
@@ -30,13 +30,13 @@ enum EstadoViagem: Equatable {
 }
 
 /// Intervalo (início de dia) do primeiro ao último dia do ciclo.
-private func intervalo(_ ciclo: CicloSoftex, _ cal: Calendar) -> (ini: Date, fim: Date)? {
+private nonisolated func intervalo(_ ciclo: CicloSoftex, _ cal: Calendar) -> (ini: Date, fim: Date)? {
     let datas = (ciclo.dias ?? []).filter { $0.deletadoEm == nil }.map { cal.startOfDay(for: $0.data) }
     guard let ini = datas.min(), let fim = datas.max() else { return nil }
     return (ini, fim)
 }
 
-struct ResumoViagem {
+nonisolated struct ResumoViagem {
     let estado: EstadoViagem
     let dias: [DiaResumo]
     let diaria: Decimal

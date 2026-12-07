@@ -437,6 +437,6 @@ struct FalhaComprovante: Error {
 
 /// O gasto tem comprovante que vale: enviado ou pendente de envio, e sem
 /// remoção pendente (`comprovanteParaRemover`, feita offline).
-func temComprovanteValido(_ gasto: GastosDia) -> Bool {
+nonisolated func temComprovanteValido(_ gasto: GastosDia) -> Bool {
     !gasto.comprovanteParaRemover && (gasto.comprovanteUrl != nil || gasto.comprovanteDataCriptografado != nil)
 }
