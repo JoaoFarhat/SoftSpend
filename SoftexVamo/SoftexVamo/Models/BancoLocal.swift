@@ -69,8 +69,9 @@ nonisolated enum BancoLocal {
         return ehFaltaDeEspaco(subjacente)
     }
 
-    /// Abre o banco local com o schema versionado (`SoftSpendSchemaV1`) e o
-    /// `SoftSpendMigrationPlan`.
+    /// Abre o banco local com o schema versionado atual (`SoftSpendSchemaV2`)
+    /// e o `SoftSpendMigrationPlan` — um banco ainda no V1 é migrado na
+    /// abertura (stage leve V1 → V2), sem perder o que não subiu.
     ///
     /// Se o container não abrir, o erro decide o fallback
     /// (`acaoAposFalhaDeAbertura`):
@@ -89,7 +90,7 @@ nonisolated enum BancoLocal {
     ///   backend.
     /// Spec: docs/migracao-banco-local-ios.md.
     private static func criar() -> (container: ModelContainer, semEspacoNoDisco: Bool) {
-        let schema = Schema(versionedSchema: SoftSpendSchemaV1.self)
+        let schema = Schema(versionedSchema: SoftSpendSchemaV2.self)
 
         let supportDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
