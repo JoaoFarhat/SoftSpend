@@ -21,6 +21,10 @@ nonisolated final class CicloSoftex {
     var diaria: Decimal
     var titulo: String
 
+    /// Moeda da viagem (código ISO 4217). Campo do `SoftSpendSchemaV2`; as
+    /// viagens gravadas no V1 viram `"BRL"` na migração leve.
+    var moeda: String = "BRL"
+
     @Relationship(deleteRule: .cascade, inverse: \DiaSoftex.ciclo) var dias: [DiaSoftex]?
 
     var syncStatusRaw: String = SyncStatus.pending.rawValue

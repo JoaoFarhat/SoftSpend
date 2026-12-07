@@ -201,9 +201,34 @@ Está na nota do projeto, em "Tarefas do fluxo". Resumo do escopo:
   desinstalar; os dados continuam lá, o gasto sincroniza e o log não mostra
   "backup" nem "quarentena". (c) PR descreve o resultado do teste (b).
 
-## 5. Regras para o V2 (a primeira mudança de modelo)
+## 5. Regras para versão nova (V2 feito; V3 em diante repete)
 
-Fazer em PR separado, nesta ordem:
+**O V2 existe (06/12/2026).** Motivo: viagem em outra moeda. Campos novos,
+todos aditivos, com stage `.lightweight` V1 → V2:
+
+- `CicloSoftex.moeda: String = "BRL"` (viagens antigas viram BRL);
+- `GastosDia.moedaOriginal: String?`, `valorOriginal: Decimal?` e
+  `cotacao: Decimal?` (`nil` nos gastos antigos).
+
+Como ficou em `Models/SoftSpendSchema.swift`:
+
+- `SoftSpendSchemaV1` tem as 7 classes congeladas, aninhadas (só propriedades
+  armazenadas, `nonisolated`, `init` mínimo). Não mexer nelas nunca mais.
+- `SoftSpendSchemaV2` (2.0.0) aponta para as classes vivas.
+- `SoftSpendMigrationPlan`: `schemas = [V1, V2]`, um stage leve V1 → V2.
+- `BancoLocal` abre com o V2; arquivo e nome do store não mudaram.
+- `SoftSpendTests/MigracaoV2Tests.swift` grava um banco só com o V1 (1 ciclo,
+  1 dia e 1 gasto `pending`), reabre com V2 + plano e confere que nada se
+  perdeu; outro teste compara campo a campo o V1 congelado com as classes
+  vivas (o V2 só pode ter os campos da moeda a mais).
+
+**O V3 repete o passo:** congelar o V2 em cópias aninhadas dentro de
+`SoftSpendSchemaV2` (copiando as classes vivas como estão antes da mudança),
+criar `SoftSpendSchemaV3` apontando para as vivas, `schemas = [V1, V2, V3]` e
+um stage V2 → V3 (o stage V1 → V2 fica). O V1 congelado não muda. Copiar e
+adaptar os dois testes do `MigracaoV2Tests` para V2 → V3 (e manter os do V1 → V2).
+
+Regras, nesta ordem (valem para qualquer versão nova, em PR separado):
 
 1. **Congelar o V1:** copiar só as propriedades armazenadas dos 7 modelos para
    dentro de `SoftSpendSchemaV1` como classes aninhadas (cópia fiel, sem

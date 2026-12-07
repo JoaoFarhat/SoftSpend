@@ -23,6 +23,14 @@ nonisolated final class GastosDia {
     }
     var dia: DiaSoftex?
     var valor: Decimal
+
+    /// Gasto feito em outra moeda (campos do `SoftSpendSchemaV2`; `nil` nos
+    /// gastos do V1 e nos feitos em reais): a moeda (ISO 4217), o valor
+    /// nessa moeda e a cotação usada para chegar ao `valor`.
+    var moedaOriginal: String? = nil
+    var valorOriginal: Decimal? = nil
+    var cotacao: Decimal? = nil
+
     var titulo: String
     var categoria: Categoria
     var comprovanteUrl: String?
