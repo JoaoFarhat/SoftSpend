@@ -102,7 +102,7 @@ nonisolated struct ResumoViagem {
 
 /// Primeiro e último dia da viagem: pelos dias do ciclo; sem dias carregados,
 /// pelo `periodo` ("dd/MM - dd/MM"), no ano em que o ciclo foi criado.
-func intervaloViagem(_ ciclo: CicloSoftex, calendario: Calendar = .current) -> (ini: Date, fim: Date)? {
+nonisolated func intervaloViagem(_ ciclo: CicloSoftex, calendario: Calendar = .current) -> (ini: Date, fim: Date)? {
     if let dias = intervalo(ciclo, calendario) { return dias }
 
     let partes = ciclo.periodo.components(separatedBy: "-").map { $0.trimmingCharacters(in: .whitespaces) }
