@@ -224,6 +224,7 @@ final class ObservadorViagens {
 
     private let mapeador: MapeadorViagens
     private let usuarioAtual: UsuarioAtual
+    private let modelContainer: ModelContainer
     private var observacao: NSObjectProtocol?
 
     init(modelContainer: ModelContainer,
@@ -233,6 +234,7 @@ final class ObservadorViagens {
          atrasoDeCoalescencia: Duration = .milliseconds(15),
          calendario: Calendar? = nil) {
         self.usuarioAtual = usuarioAtual
+        self.modelContainer = modelContainer
         mapeador = MapeadorViagens(
             modelContainer: modelContainer,
             publicar: publicar,
@@ -291,7 +293,11 @@ final class ObservadorViagens {
     }
 
     private func registrar(_ notificacao: Notification) {
-        guard let mudancas = MudancasPersistentes(notificacao: notificacao) else { return }
+        // O ouvinte é global (`object: nil`); containers de teste que rodam
+        // em paralelo não podem entrar neste mapeador.
+        guard let contexto = notificacao.object as? ModelContext,
+              contexto.container === modelContainer,
+              let mudancas = MudancasPersistentes(notificacao: notificacao) else { return }
         Task {
             let userId = await usuarioId()
             await mapeador.registrar(mudancas, userId: userId)
