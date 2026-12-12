@@ -55,7 +55,10 @@ nonisolated enum ComparacaoViagens {
                 diasAcimaDaDiaria: resumo.diasEstourados,
                 fim: fim)
         }
-        return Array(viagens.sorted { $0.fim > $1.fim }.prefix(10))
+        return Array(viagens.sorted {
+            if $0.fim != $1.fim { return $0.fim > $1.fim }
+            return $0.cicloId.uuidString.lowercased() < $1.cicloId.uuidString.lowercased()
+        }.prefix(10))
     }
 
     /// Diária sugerida para a próxima viagem: mediana da `mediaPorDia` das
