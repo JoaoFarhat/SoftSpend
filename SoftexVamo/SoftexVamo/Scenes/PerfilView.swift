@@ -72,7 +72,7 @@ struct PerfilView: View {
                     divisoria
                     linhaTema
                 }
-                Text("Ligada, a foto ou o arquivo (comprovante ou fatura do cartão) é enviado para um serviço de leitura (Google Gemini).")
+                Text("Ligada, a foto ou o arquivo (comprovante ou fatura do cartão) é enviado para um serviço de leitura (Claude (Anthropic)).")
                     .font(.footnote)
                     .foregroundStyle(Tema.textoFraco)
                     .padding(.horizontal, Espaco.g)
