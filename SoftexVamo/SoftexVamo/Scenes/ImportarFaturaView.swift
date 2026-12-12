@@ -99,7 +99,7 @@ struct ImportarFaturaView: View {
             telaTexto(
                 "doc.text.magnifyingglass",
                 "A fatura passa pela IA",
-                "A fatura vai para o Google Gemini para ler as compras. Pode ter seu nome e endereço. O arquivo não fica guardado no SoftSpend, só as compras que você confirmar. OFX e CSV não vão para a IA."
+                "A fatura vai para o Claude (Anthropic) para ler as compras. Pode ter seu nome e endereço. O arquivo não fica guardado no SoftSpend, só as compras que você confirmar. OFX e CSV não vão para a IA."
             )
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: Espaco.p) {

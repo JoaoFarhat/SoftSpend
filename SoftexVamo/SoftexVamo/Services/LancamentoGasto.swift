@@ -5,7 +5,7 @@ import os
 // MARK: - Consentimento
 
 /// Resposta do usuário à leitura automática de comprovante ou fatura
-/// (Google Gemini). Exigência do `AGENTS.md` (LGPD): sem `true`, a foto ou o
+/// (Claude (Anthropic)). Exigência do `AGENTS.md` (LGPD): sem `true`, a foto ou o
 /// arquivo nunca sai para leitura.
 enum Consentimento {
     static let chave = "consentimentoLeituraAutomatica"
@@ -111,7 +111,7 @@ enum NotaFiscal {
 
     /// Reduz a imagem (maior lado 1280px, JPEG 0.8) antes de enviar à leitura.
     ///
-    /// O servidor reduz para 1280px antes de enviar ao Gemini; subir a
+    /// O servidor reduz para 1280px antes de enviar ao Claude; subir a
     /// resolução total só gasta tempo de rede.
     static func comprimirParaOCR(_ image: UIImage) -> Data? {
         let ladoMaximo: CGFloat = 1280
@@ -168,7 +168,7 @@ enum LeituraComprovante {
     static let avisoLimiteDiarioIA =
         "Você chegou ao limite de leituras por IA de hoje. Preencha os campos à mão."
 
-    /// Leitura no aparelho e depois no servidor (Gemini), aplicando cada
+    /// Leitura no aparelho e depois no servidor (Claude), aplicando cada
     /// resultado em `aplicar`. Não faz nada sem `Consentimento.leituraAutomatica == true`.
     ///
     /// `acesso`, `lerLocal` e `extrair` são as costuras de teste: em produção

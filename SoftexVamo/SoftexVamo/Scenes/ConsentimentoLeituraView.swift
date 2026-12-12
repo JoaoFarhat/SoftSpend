@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Tela 8: pergunta, uma vez, se a foto ou o arquivo (comprovante ou fatura
-/// do cartão) pode ir para a leitura automática (Google Gemini). Exigência do
+/// do cartão) pode ir para a leitura automática (Claude (Anthropic)). Exigência do
 /// `AGENTS.md` (LGPD) e da §2.8 de docs/cartao-sem-open-finance.md.
 struct ConsentimentoLeituraView: View {
     /// `true` = "Permitir leitura"; `false` = "Agora não, preencho eu".
@@ -26,7 +26,7 @@ struct ConsentimentoLeituraView: View {
                     .padding(.top, 28)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("A foto ou arquivo (comprovante ou fatura do cartão) é enviado para um serviço de leitura (Google Gemini) que preenche valor, local, data e categoria ou lê as compras. O comprovante continua guardado só na sua conta; a fatura não fica guardada — só as compras que você confirmar.")
+                Text("A foto ou arquivo (comprovante ou fatura do cartão) é enviado para um serviço de leitura (Claude (Anthropic)) que preenche valor, local, data e categoria ou lê as compras. O comprovante continua guardado só na sua conta; a fatura não fica guardada — só as compras que você confirmar.")
                     .padding(.top, Espaco.m)
 
                 Text("Você pode mudar isso depois em Perfil e ajustes.")
