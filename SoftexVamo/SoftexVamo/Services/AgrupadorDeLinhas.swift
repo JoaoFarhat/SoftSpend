@@ -17,8 +17,13 @@ nonisolated struct TrechoOCR: Equatable {
 }
 
 /// Junta os trechos do OCR em linhas visuais. Função pura: não conhece Vision,
-/// ML Kit, imagem ou aparelho, para rodar igual no iOS, no Android e no CI.
+/// ML Kit, imagem ou aparelho, para a regra ser testada no CI e espelhada igual
+/// no Android.
 nonisolated enum AgrupadorDeLinhas {
+
+    /// Compensação do arredondamento binário de `Double`: 50% exatos na fixture
+    /// não podem virar 49,999999999999% e abrir uma segunda linha.
+    private static let toleranciaDoLimiar = 1e-12
 
     static func agrupar(_ trechos: [TrechoOCR]) -> [String] {
         let limpos = trechos.compactMap { trecho -> TrechoOCR? in
@@ -73,7 +78,7 @@ nonisolated enum AgrupadorDeLinhas {
                 abs($0.x - trecho.x) < abs($1.x - trecho.x)
             }) else { continue }
 
-            if sobreposicaoVertical(trecho, vizinho) >= 0.5 {
+            if sobreposicaoVertical(trecho, vizinho) >= 0.5 - toleranciaDoLimiar {
                 return indice
             }
         }

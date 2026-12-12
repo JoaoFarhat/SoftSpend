@@ -77,6 +77,17 @@ struct AgrupadorDeLinhasTests {
         #expect(linhas == ["TOTAL 45,90", "PAGAMENTO Cartão"])
     }
 
+    @Test func sobreposicaoExataDeMetadeJunta() {
+        // "Pelo menos 50%" inclui o limite exato; estes decimais viram
+        // 49,999999999999% em `Double` se a comparação não tolera o arredondamento.
+        let linhas = AgrupadorDeLinhas.agrupar([
+            trecho("45,90", x: 0.72, y: 0.215, altura: 0.03),
+            trecho("TOTAL", x: 0.10, y: 0.200, largura: 0.13, altura: 0.03)
+        ])
+
+        #expect(linhas == ["TOTAL 45,90"])
+    }
+
     @Test func listaVaziaDevolveListaVazia() {
         #expect(AgrupadorDeLinhas.agrupar([]) == [])
     }
