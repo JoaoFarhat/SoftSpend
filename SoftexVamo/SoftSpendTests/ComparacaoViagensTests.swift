@@ -29,8 +29,8 @@ struct ComparacaoViagensTests {
 
     /// Ciclo com um dia por data entre `ini` e `fim` (dias do mês `mes`).
     func ciclo(titulo: String = "Cuiabá, MT", de ini: Int, ate fim: Int, mes: Int = 7,
-               diaria: Decimal = 450) -> CicloSoftex {
-        let c = CicloSoftex(valor_total: diaria * Decimal(fim - ini + 1), gasto_total: 0,
+               diaria: Decimal = 450, id: UUID = UUID()) -> CicloSoftex {
+        let c = CicloSoftex(id: id, valor_total: diaria * Decimal(fim - ini + 1), gasto_total: 0,
                             periodo: "", diaria: diaria, titulo: titulo, dias: [])
         ctx.insert(c)
         for n in ini...fim {
@@ -56,8 +56,9 @@ struct ComparacaoViagensTests {
     /// Viagem encerrada com `total` gasto no primeiro dia, terminando em
     /// `fimDia`/`mes`. `mediaPorDia` = total ÷ `dias`.
     func viagemComTotal(_ total: String, fimDia: Int, mes: Int = 7, dias: Int = 2,
-                        diaria: Decimal = 100, titulo: String = "V") -> CicloSoftex {
-        let c = ciclo(titulo: titulo, de: fimDia - dias + 1, ate: fimDia, mes: mes, diaria: diaria)
+                        diaria: Decimal = 100, titulo: String = "V",
+                        id: UUID = UUID()) -> CicloSoftex {
+        let c = ciclo(titulo: titulo, de: fimDia - dias + 1, ate: fimDia, mes: mes, diaria: diaria, id: id)
         gasto(total, em: dia(c, fimDia - dias + 1, mes))
         return c
     }
@@ -95,6 +96,40 @@ struct ComparacaoViagensTests {
         let lista = comparar([antiga, recente, meio])
         #expect(lista.map(\.titulo) == ["Recente", "Meio", "Antiga"])
         #expect(lista.first?.fim == cal.startOfDay(for: d("12/07")))
+    }
+
+    @Test func empateNoFimDesempataPorIdEmQualquerOrdem() {
+        let idA = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
+        let idB = UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!
+        let idC = UUID(uuidString: "00000000-0000-0000-0000-00000000000C")!
+        let a = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "A", id: idA)
+        let b = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "B", id: idB)
+        let c = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "C", id: idC)
+        let esperado = [idA, idB, idC]
+
+        #expect(comparar([c, a, b]).map(\.cicloId) == esperado)
+        #expect(comparar([b, c, a]).map(\.cicloId) == esperado)
+    }
+
+    @Test func empateNaDecimaPosicaoCortaSempreAMesmaViagem() {
+        let idA = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
+        let idB = UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!
+        let idC = UUID(uuidString: "00000000-0000-0000-0000-00000000000C")!
+        var recentes: [CicloSoftex] = []
+        for n in 11...19 {
+            recentes.append(viagemComTotal("10", fimDia: n, dias: 1, titulo: "R\(n)"))
+        }
+        let a = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "A", id: idA)
+        let b = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "B", id: idB)
+        let c = viagemComTotal("10", fimDia: 10, dias: 1, titulo: "C", id: idC)
+        let esperado = Array(recentes.map(\.id).reversed()) + [idA]
+
+        let primeira = comparar(recentes + [c, a, b]).map(\.cicloId)
+        let segunda = comparar([b, c, a] + recentes).map(\.cicloId)
+        #expect(primeira == esperado)
+        #expect(segunda == esperado)
+        #expect(!primeira.contains(idB))
+        #expect(!primeira.contains(idC))
     }
 
     @Test func gastoApagadoNaoEntraNoTotalNemNaCategoria() {
