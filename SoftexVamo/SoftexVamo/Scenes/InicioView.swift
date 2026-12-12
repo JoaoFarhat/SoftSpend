@@ -36,12 +36,8 @@ struct InicioView: View {
             ? viagemDoInicio(viewModel.viagensObservadas, hoje: hoje)
             : nil
         let observadaDoCiclo: ViagemObservada? = observada?.id == ciclo?.id ? observada : nil
-        let resumo: ResumoViagem
-        if let observadaDoCiclo {
-            resumo = ResumoViagem(observada: observadaDoCiclo, hoje: hoje)
-        } else {
-            resumo = ResumoViagem(ciclo: ciclo, hoje: hoje)
-        }
+        let resumo = observadaDoCiclo.map { ResumoViagem(observada: $0, hoje: hoje) }
+            ?? ResumoViagem(ciclo: ciclo, hoje: hoje)
 
         VStack(spacing: 0) {
             barraTopo
