@@ -106,7 +106,7 @@ final class CiclosViewModel: ObservableObject {
         networkObservationTask?.cancel()
         loadCiclosTask?.cancel()
         loadMoreDiasTask?.cancel()
-        observadorViagens?.parar()
+        // O `deinit` do `ObservadorViagens` já remove o ouvinte.
     }
 
     /// Liga a observação incremental das viagens no container do app. Pode ser

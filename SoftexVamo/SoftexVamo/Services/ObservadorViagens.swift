@@ -174,7 +174,7 @@ private nonisolated func comecouAntesObservada(_ a: ViagemObservada, _ iniA: Dat
 
 /// Os identificadores de um `ModelContext.didSave`, já separados por operação.
 /// O conjunto é `Sendable` e pode cruzar para o ator; a notificação não sai do MainActor.
-struct MudancasPersistentes: Sendable {
+nonisolated struct MudancasPersistentes: Sendable {
     var inseridos: Set<PersistentIdentifier> = []
     var atualizados: Set<PersistentIdentifier> = []
     var apagados: Set<PersistentIdentifier> = []
@@ -193,6 +193,7 @@ struct MudancasPersistentes: Sendable {
 
     init() {}
 
+    @available(iOS 18.0, *)
     init?(notificacao: Notification) {
         guard let userInfo = notificacao.userInfo else { return nil }
         inseridos = Self.ids(userInfo[ModelContext.NotificationKey.insertedIdentifiers.rawValue])
@@ -253,15 +254,19 @@ final class ObservadorViagens {
     /// Começa a ouvir o banco e dispara a leitura inicial em background.
     func comecar() {
         guard observacao == nil else { return }
-        observacao = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave,
-            object: nil,
-            queue: .main
-        ) { [weak self] notificacao in
-            // A fila é a `.main`; sem o `assumeIsolated` o compilador não
-            // enxerga esse isolamento dentro do closure do NotificationCenter.
-            MainActor.assumeIsolated {
-                self?.registrar(notificacao)
+        // `ModelContext.didSave` só existe no iOS 18; no 17 as telas acionam a
+        // releitura por `remapearViagens`.
+        if #available(iOS 18.0, *) {
+            observacao = NotificationCenter.default.addObserver(
+                forName: ModelContext.didSave,
+                object: nil,
+                queue: .main
+            ) { [weak self] notificacao in
+                // A fila é a `.main`; sem o `assumeIsolated` o compilador não
+                // enxerga esse isolamento dentro do closure do NotificationCenter.
+                MainActor.assumeIsolated {
+                    self?.registrar(notificacao)
+                }
             }
         }
         Task {
@@ -302,6 +307,7 @@ final class ObservadorViagens {
         return await mapeador.remapearTudo(userId: userId)
     }
 
+    @available(iOS 18.0, *)
     private func registrar(_ notificacao: Notification) {
         // O ouvinte é global (`object: nil`); containers de teste que rodam
         // em paralelo não podem entrar neste mapeador.
