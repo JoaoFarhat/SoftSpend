@@ -32,12 +32,21 @@ struct InicioView: View {
 
     var body: some View {
         let ciclo = viewModel.cicloInicioEm(hoje)
-        let resumo = ResumoViagem(ciclo: ciclo, hoje: hoje)
+        let observada: ViagemObservada? = viewModel.viagensObservadasProntas
+            ? viagemDoInicio(viewModel.viagensObservadas, hoje: hoje)
+            : nil
+        let observadaDoCiclo: ViagemObservada? = observada?.id == ciclo?.id ? observada : nil
+        let resumo: ResumoViagem
+        if let observadaDoCiclo {
+            resumo = ResumoViagem(observada: observadaDoCiclo, hoje: hoje)
+        } else {
+            resumo = ResumoViagem(ciclo: ciclo, hoje: hoje)
+        }
 
         VStack(spacing: 0) {
             barraTopo
             ZStack(alignment: .top) {
-                conteudo(ciclo: ciclo, resumo: resumo)
+                conteudo(ciclo: ciclo, resumo: resumo, observada: observadaDoCiclo)
                 if menuAberto {
                     menu
                 }
@@ -119,9 +128,10 @@ struct InicioView: View {
     // MARK: Conteúdo por estado
 
     @ViewBuilder
-    private func conteudo(ciclo: CicloSoftex?, resumo: ResumoViagem) -> some View {
+    private func conteudo(ciclo: CicloSoftex?, resumo: ResumoViagem,
+                          observada: ViagemObservada?) -> some View {
         if let ciclo, resumo.estado != .semViagem {
-            comViagem(ciclo: ciclo, resumo: resumo)
+            comViagem(ciclo: ciclo, resumo: resumo, observada: observada)
         } else if viewModel.isLoading && viewModel.allCiclos.isEmpty {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -170,7 +180,8 @@ struct InicioView: View {
         }
     }
 
-    private func comViagem(ciclo: CicloSoftex, resumo: ResumoViagem) -> some View {
+    private func comViagem(ciclo: CicloSoftex, resumo: ResumoViagem,
+                           observada: ViagemObservada?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 CartaoPassagem(resumo: resumo, origem: origem, destino: ciclo.titulo,
@@ -199,7 +210,7 @@ struct InicioView: View {
                             .font(.body)
                             .foregroundStyle(Tema.marcaTexto)
                     }
-                    listaHoje(ciclo)
+                    listaHoje(ciclo, observada: observada)
                 case .encerrada:
                     alerta(resumo)
                 case .semViagem:
@@ -308,8 +319,8 @@ struct InicioView: View {
     }
 
     @ViewBuilder
-    private func listaHoje(_ ciclo: CicloSoftex) -> some View {
-        let gastos = gastosDeHoje(ciclo)
+    private func listaHoje(_ ciclo: CicloSoftex, observada: ViagemObservada?) -> some View {
+        let gastos = gastosDeHoje(ciclo, observada: observada)
         if gastos.isEmpty {
             Text("Nenhum gasto hoje")
                 .font(.body)
@@ -321,7 +332,7 @@ struct InicioView: View {
         } else {
             listaAgrupada(gastos, id: \.id, recuoDivisoria: 64) { gasto in
                 Button { abrirRota(.detalheGasto(gasto.id)) } label: {
-                    LinhaGasto(gasto: gasto)
+                    LinhaGasto(observado: gasto)
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
@@ -390,13 +401,22 @@ struct InicioView: View {
     }
 
     /// Gastos não apagados do dia de hoje no ciclo do início, do mais recente ao mais antigo.
-    private func gastosDeHoje(_ ciclo: CicloSoftex) -> [GastosDia] {
+    /// Com o observador pronto eles já chegam como valores; o caminho com o
+    /// `@Model` fica só de fallback antes da primeira leitura.
+    private func gastosDeHoje(_ ciclo: CicloSoftex, observada: ViagemObservada?) -> [GastoObservado] {
         let cal = Calendar.current
+        if let observada {
+            return observada.dias
+                .filter { cal.isDate($0.data, inSameDayAs: hoje) }
+                .flatMap(\.gastos)
+                .sorted { $0.criadoEm > $1.criadoEm }
+        }
         return (ciclo.dias ?? [])
             .filter { $0.deletadoEm == nil && cal.isDate($0.data, inSameDayAs: hoje) }
             .flatMap(\.gastos)
             .filter { $0.deletadoEm == nil }
             .sorted { $0.criadoEm > $1.criadoEm }
+            .map { GastoObservado(gasto: $0) }
     }
 
     private func lancar(em ciclo: CicloSoftex, comFoto: Bool) {
@@ -404,7 +424,7 @@ struct InicioView: View {
         lancamento = Lancamento(ciclo: ciclo, comFoto: comFoto)
     }
 
-    private func apagar(_ gasto: GastosDia, em ciclo: CicloSoftex) {
+    private func apagar(_ gasto: GastoObservado, em ciclo: CicloSoftex) {
         viewModel.garantirAtual(ciclo)
         let id = gasto.id
         Task {

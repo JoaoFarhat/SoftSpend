@@ -9,6 +9,68 @@ import Foundation
 import SwiftData
 import os
 
+/// Um gasto como valor imutável, com o que o cartão do início e a linha de
+/// gasto precisam. Não é o `@Model`: depois de montado no background ele pode
+/// cruzar para a tela com segurança.
+nonisolated struct GastoObservado: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let titulo: String
+    let valor: Decimal
+    let categoria: Categoria
+    let criadoEm: Date
+    /// Há arquivo/url anexado (o que a linha sempre mostrou).
+    let comprovantePresente: Bool
+    /// O anexo vale mesmo com remoção pendente descontada (o que a pendência conta).
+    let comprovanteValido: Bool
+    let estadoEnvio: EstadoEnvio
+
+    init(id: UUID, titulo: String, valor: Decimal, categoria: Categoria, criadoEm: Date,
+         comprovantePresente: Bool, comprovanteValido: Bool, estadoEnvio: EstadoEnvio) {
+        self.id = id
+        self.titulo = titulo
+        self.valor = valor
+        self.categoria = categoria
+        self.criadoEm = criadoEm
+        self.comprovantePresente = comprovantePresente
+        self.comprovanteValido = comprovanteValido
+        self.estadoEnvio = estadoEnvio
+    }
+
+    init(gasto: GastosDia) {
+        self.init(
+            id: gasto.id,
+            titulo: gasto.titulo,
+            valor: gasto.valor,
+            categoria: gasto.categoria,
+            criadoEm: gasto.criadoEm,
+            comprovantePresente: gasto.comprovanteUrl != nil || gasto.comprovanteDataCriptografado != nil,
+            comprovanteValido: temComprovanteValido(gasto),
+            estadoEnvio: EstadoEnvio.de(gasto)
+        )
+    }
+}
+
+/// Um dia vivo da viagem, com os gastos vivos em ordem estável.
+nonisolated struct DiaObservado: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let data: Date
+    let saldo: Decimal
+    let gastos: [GastoObservado]
+
+    init(dia: DiaSoftex) {
+        id = dia.id
+        data = dia.data
+        saldo = dia.saldo
+        gastos = dia.gastos
+            .filter { $0.deletadoEm == nil }
+            .sorted {
+                if $0.criadoEm != $1.criadoEm { return $0.criadoEm < $1.criadoEm }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .map { GastoObservado(gasto: $0) }
+    }
+}
+
 /// Uma viagem já resumida para a lista de Viagens e para a escolha da viagem
 /// do início. É um valor imutável: a leitura pesada dos relacionamentos fica
 /// no `MapeadorViagens` (background), e a tela não passa a observar cada gasto.
@@ -20,18 +82,25 @@ nonisolated struct ViagemObservada: Identifiable, Equatable, Sendable {
     let gastoTotalGravado: Decimal
     /// A soma dos gastos vivos (o mesmo critério do `ResumoViagem`, usado no cartão "Agora").
     let gastoTotal: Decimal
+    let diaria: Decimal
+    /// Dias vivos com gastos vivos, já em ordem estável. É a parte que o
+    /// início usa; a lista de Viagens não abre esse detalhe.
+    let dias: [DiaObservado]
     let criadoEm: Date
     /// Início e fim da viagem, já resolvidos pelos dias ou pelo `periodo`.
     let inicio: Date?
     let fim: Date?
 
     init(id: UUID, titulo: String, valorTotal: Decimal, gastoTotalGravado: Decimal,
-         gastoTotal: Decimal, criadoEm: Date, inicio: Date?, fim: Date?) {
+         gastoTotal: Decimal, criadoEm: Date, inicio: Date?, fim: Date?,
+         diaria: Decimal = 0, dias: [DiaObservado] = []) {
         self.id = id
         self.titulo = titulo
         self.valorTotal = valorTotal
         self.gastoTotalGravado = gastoTotalGravado
         self.gastoTotal = gastoTotal
+        self.diaria = diaria
+        self.dias = dias
         self.criadoEm = criadoEm
         self.inicio = inicio
         self.fim = fim
@@ -42,10 +111,15 @@ nonisolated struct ViagemObservada: Identifiable, Equatable, Sendable {
     /// leitura do observador; no observador é um contexto próprio de background).
     init(ciclo: CicloSoftex, calendario: Calendar = .current) {
         let intervalo = intervaloViagem(ciclo, calendario: calendario)
-        let gastoSomado = (ciclo.dias ?? [])
+        let diasObservados = (ciclo.dias ?? [])
             .filter { $0.deletadoEm == nil }
-            .flatMap { $0.gastos }
-            .filter { $0.deletadoEm == nil }
+            .sorted {
+                if $0.data != $1.data { return $0.data < $1.data }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+            .map(DiaObservado.init)
+        let gastoSomado = diasObservados
+            .flatMap(\.gastos)
             .reduce(Decimal(0)) { $0 + $1.valor }
         self.init(
             id: ciclo.id,
@@ -55,7 +129,9 @@ nonisolated struct ViagemObservada: Identifiable, Equatable, Sendable {
             gastoTotal: gastoSomado,
             criadoEm: ciclo.criadoEm,
             inicio: intervalo?.ini,
-            fim: intervalo?.fim
+            fim: intervalo?.fim,
+            diaria: ciclo.diaria,
+            dias: diasObservados
         )
     }
 }
@@ -180,7 +256,11 @@ final class ObservadorViagens {
             object: nil,
             queue: .main
         ) { [weak self] notificacao in
-            self?.registrar(notificacao)
+            // A fila é a `.main`; sem o `assumeIsolated` o compilador não
+            // enxerga esse isolamento dentro do closure do NotificationCenter.
+            MainActor.assumeIsolated {
+                self?.registrar(notificacao)
+            }
         }
         Task {
             let userId = await usuarioId()
@@ -315,6 +395,9 @@ actor MapeadorViagens {
             return saida
         } catch {
             logger.error("MapeadorViagens: falha na leitura completa: \(error.localizedDescription, privacy: .public)")
+            // Não deixa o observador parado para sempre: o próximo save ainda
+            // tenta o caminho incremental, e o reset/usuário novo pede outra leitura.
+            leituraInicialConcluida = true
             return ultimaSaida
         }
     }

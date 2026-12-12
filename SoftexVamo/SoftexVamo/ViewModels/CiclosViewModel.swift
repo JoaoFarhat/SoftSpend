@@ -117,11 +117,14 @@ final class CiclosViewModel: ObservableObject {
             observadorViagens.comecar()
             return
         }
-        let observador = ObservadorViagens(modelContainer: modelContainer) { [weak self] atualizacao in
-            await MainActor.run { [weak self] in
-                self?.receberAtualizacaoViagens(atualizacao)
+        let observador = ObservadorViagens(
+            modelContainer: modelContainer,
+            publicar: { [weak self] atualizacao in
+                await MainActor.run { [weak self] in
+                    self?.receberAtualizacaoViagens(atualizacao)
+                }
             }
-        }
+        )
         observadorViagens = observador
         observador.comecar()
     }
@@ -198,7 +201,8 @@ final class CiclosViewModel: ObservableObject {
         self.leituraDeCiclos = nil
         self.viagensObservadas = []
         self.viagensObservadasProntas = false
-        self.geracaoViagensObservadas = 0
+        // A geração não zera no reset: ela continua descartando uma publicação
+        // da conta antiga que ainda estava em voo.
         // Troca de usuário: o observador relê tudo no banco da conta nova,
         // em vez de aplicar o diff da conta antiga.
         observadorViagens?.remapearTudo()

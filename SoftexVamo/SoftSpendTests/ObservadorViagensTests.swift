@@ -219,6 +219,26 @@ struct ObservadorViagensTests {
         #expect(publicada.map(\.id) == [restante.id])
     }
 
+    @Test func resumoMontadoDoObservadoBateComODoModelo() throws {
+        let viagem = ciclo(de: 1, ate: 4)
+        gasto(100, em: primeiroDia(viagem))
+        try ctx.save()
+
+        let observada = ViagemObservada(ciclo: viagem, calendario: cal)
+        let doModelo = ResumoViagem(ciclo: viagem, hoje: d("02/07"), calendario: cal)
+        let doObservado = ResumoViagem(observada: observada, hoje: d("02/07"), calendario: cal)
+
+        #expect(doObservado.estado == doModelo.estado)
+        #expect(doObservado.dias.map(\.data) == doModelo.dias.map(\.data))
+        #expect(doObservado.dias.map(\.gasto) == doModelo.dias.map(\.gasto))
+        #expect(doObservado.diaria == doModelo.diaria)
+        #expect(doObservado.total == doModelo.total)
+        #expect(doObservado.gastoTotal == doModelo.gastoTotal)
+        #expect(doObservado.gastoHoje == doModelo.gastoHoje)
+        #expect(doObservado.semComprovante == doModelo.semComprovante)
+        #expect(doObservado.diasEstourados == doModelo.diasEstourados)
+    }
+
     @Test func viagemDoInicioPrefereASobrepostaQueComecouAntes() {
         let maisAntiga = ViagemObservada(
             id: UUID(), titulo: "Antiga", valorTotal: 0, gastoTotalGravado: 0, gastoTotal: 0,
